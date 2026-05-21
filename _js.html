@@ -301,6 +301,15 @@
                     (parentActive ? 'checked ' : '') + 'onchange="newsyOnLabelParentToggle(this)">';
                 html += '<span>All under <code style="font-size:12px">' + newsyEsc(g.root) + '/</code> ' +
                     '<span class="text-sm text-muted">(' + g.childPaths.length + ' sublabels)</span></span></label>';
+                // Inline confirmation prompt — shown only when parent is first checked
+                html += '<div class="lbl-parent-confirm" style="display:none;margin:2px 0 10px 0;padding:8px 12px;' +
+                    'background:var(--accent-light);border:1px solid var(--accent);border-radius:8px;' +
+                    'align-items:center;justify-content:space-between;gap:8px">';
+                html += '<span class="text-sm font-medium">Add all ' + g.childPaths.length + ' sublabels?</span>';
+                html += '<div style="display:flex;gap:6px">';
+                html += '<button class="btn btn-primary btn-sm" type="button" onclick="newsyConfirmAddAll(this)">Add all</button>';
+                html += '<button class="btn btn-secondary btn-sm" type="button" onclick="newsyConfirmPickIndividually(this)">Pick individually</button>';
+                html += '</div></div>';
                 html += '<div class="lbl-children" style="padding-left:10px;display:flex;flex-direction:column;gap:4px">';
                 g.childPaths.sort().forEach((full) => {
                     const short = full.slice(g.root.length + 1);
@@ -329,17 +338,48 @@
     }
 
     function newsyOnLabelParentToggle(cb) {
-        const group = cb.closest('.label-tree-group');
+        const group   = cb.closest('.label-tree-group');
         if (!group) return;
         const children = group.querySelectorAll('.lbl-child');
         const rootLeaf = group.querySelector('.lbl-root-leaf');
+        const confirm  = group.querySelector('.lbl-parent-confirm');
         if (cb.checked) {
-            children.forEach((c) => { c.checked = true; c.disabled = true; });
-            if (rootLeaf) { rootLeaf.checked = true; rootLeaf.disabled = true; }
+            if (children.length > 0 && confirm) {
+                // Ask before locking — show the inline prompt
+                confirm.style.display = 'flex';
+            } else {
+                // No sublabels: lock immediately (nothing to choose)
+                children.forEach((c) => { c.checked = true; c.disabled = true; });
+                if (rootLeaf) { rootLeaf.checked = true; rootLeaf.disabled = true; }
+            }
         } else {
+            if (confirm) confirm.style.display = 'none';
             children.forEach((c) => { c.disabled = false; c.checked = false; });
             if (rootLeaf) { rootLeaf.disabled = false; rootLeaf.checked = false; }
         }
+    }
+
+    // "Add all" — checks and locks every child, hides the prompt
+    function newsyConfirmAddAll(btn) {
+        const group   = btn.closest('.label-tree-group');
+        if (!group) return;
+        const children = group.querySelectorAll('.lbl-child');
+        const rootLeaf = group.querySelector('.lbl-root-leaf');
+        const confirm  = group.querySelector('.lbl-parent-confirm');
+        children.forEach((c) => { c.checked = true; c.disabled = true; });
+        if (rootLeaf) { rootLeaf.checked = true; rootLeaf.disabled = true; }
+        if (confirm) confirm.style.display = 'none';
+    }
+
+    // "Pick individually" — unchecks the parent, leaves children free, hides the prompt
+    function newsyConfirmPickIndividually(btn) {
+        const group    = btn.closest('.label-tree-group');
+        if (!group) return;
+        const parentCb = group.querySelector('.lbl-parent');
+        const confirm  = group.querySelector('.lbl-parent-confirm');
+        if (parentCb) parentCb.checked = false;
+        if (confirm)  confirm.style.display = 'none';
+        group.querySelectorAll('.lbl-child').forEach((c) => { c.disabled = false; });
     }
 
     function newsyOnLabelChildToggle() { }
