@@ -1,0 +1,420 @@
+<script>
+    // ── Newsy Client-Side Core ───────────────────────────────────────────────────
+    // Router, API layer, toast notifications, shared utilities.
+
+    // ── State ─────────────────────────────────────────────────────────────────
+
+    const App = {
+        currentView: null,
+        setupComplete: false,
+        userEmail: '',
+        dashboardData: null,
+    };
+
+    // ── Router ─────────────────────────────────────────────────────────────────
+
+    const Router = {
+        routes: {},
+
+        register(hash, initFn) {
+            this.routes[hash] = initFn;
+        },
+
+        navigate(hash) {
+            if (!hash || hash === '#') hash = App.setupComplete ? '#dashboard' : '#onboarding';
+            history.pushState(null, '', hash);
+            this._activate(hash);
+        },
+
+        _activate(hash) {
+            const route = hash.replace('#', '');
+            document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
+
+            const view = document.getElementById('view-' + route);
+            if (view) view.classList.add('active');
+
+            const navItem = document.querySelector(`.nav-item[data-route="${hash}"]`);
+            if (navItem) navItem.classList.add('active');
+
+            // Update page title
+            const titleMap = {
+                dashboard: 'Dashboard', archive: 'Archive', search: 'Search',
+                settings: 'Settings', onboarding: 'Setup',
+            };
+            const titleEl = document.querySelector('.page-title');
+            if (titleEl) titleEl.textContent = titleMap[route] || 'Newsy';
+
+            // Run init function for the view
+            if (this.routes[route]) {
+                try { this.routes[route](); } catch (e) { console.error('Route init error:', e); }
+            }
+            App.currentView = route;
+        },
+
+        init() {
+            window.addEventListener('popstate', () => this._activate(location.hash || '#dashboard'));
+            const initialHash = location.hash || (App.setupComplete ? '#dashboard' : '#onboarding');
+            this._activate(initialHash);
+        },
+    };
+
+    // ── API Layer ──────────────────────────────────────────────────────────────
+    // Promisified wrappers around google.script.run
+
+    const API = {
+        call(fnName, ...args) {
+            return new Promise((resolve, reject) => {
+                const runner = google.script.run
+                    .withSuccessHandler((res) => {
+                        if (res && res.success === false) reject(new Error(res.error || 'Server error'));
+                        else resolve(res && res.data !== undefined ? res.data : res);
+                    })
+                    .withFailureHandler((err) => reject(err));
+                runner[fnName](...args);
+            });
+        },
+
+        getInitialState: () => API.call('getInitialState'),
+        getSetupStatus: () => API.call('getSetupStatus'),
+        getGmailLabels: () => API.call('getGmailLabels'),
+        saveSetupStep: (s, d) => API.call('saveSetupStep', s, JSON.stringify(d)),
+        completeSetup: (d) => API.call('completeSetup', JSON.stringify(d)),
+        resetSetup: () => API.call('resetSetup'),
+        getDashboardData: () => API.call('getDashboardData'),
+        getNewsletters: (f) => API.call('getNewsletters', JSON.stringify(f || {})),
+        getNewsletterById: (id) => API.call('getNewsletterById', id),
+        getSources: () => API.call('getSources'),
+        startBackfill: (cfg) => API.call('startBackfill', JSON.stringify(cfg)),
+        getBackfillState: () => API.call('getBackfillState'),
+        pauseBackfill: () => API.call('pauseBackfill'),
+        resumeBackfill: () => API.call('resumeBackfill'),
+        estimateBackfill: (cfg) => API.call('estimateBackfill', JSON.stringify(cfg)),
+        saveApiKey: (p, k) => API.call('saveApiKey', p, k),
+        removeApiKey: (p) => API.call('removeApiKey', p),
+        getProviderStatuses: () => API.call('getProviderStatuses'),
+        testProviderConnection: (p) => API.call('testProviderConnection', p),
+        getUserPrefs: () => API.call('getUserPrefs'),
+        saveUserPrefs: (p) => API.call('saveUserPrefs', JSON.stringify(p)),
+        setupScanTrigger: () => API.call('setupScanTrigger'),
+        removeScanTrigger: () => API.call('removeScanTrigger'),
+        runScanNow: () => API.call('runScanNow'),
+        scanInboxNewsletters: () => API.call('scanInboxNewsletters'),
+        createNewsletterLabels: (sel, prefix) => API.call('createNewsletterLabels', JSON.stringify(sel), prefix || 'Newsletters'),
+        listLabelsUnderPrefix: (prefix) => API.call('listLabelsUnderPrefix', prefix || 'Newsletters'),
+    };
+
+    // ── Toast Notifications ────────────────────────────────────────────────────
+
+    const Toast = {
+        container: null,
+
+        init() {
+            this.container = document.getElementById('toast-container');
+            if (!this.container) {
+                this.container = document.createElement('div');
+                this.container.id = 'toast-container';
+                document.body.appendChild(this.container);
+            }
+        },
+
+        show(message, type, durationMs) {
+            const el = document.createElement('div');
+            el.className = 'toast' + (type ? ' ' + type : '');
+            el.textContent = message;
+            this.container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transition = 'opacity 200ms';
+                setTimeout(() => el.remove(), 220);
+            }, durationMs || 3000);
+        },
+
+        success: (msg) => Toast.show(msg, 'success'),
+        error: (msg) => Toast.show(msg, 'error', 4000),
+        info: (msg) => Toast.show(msg),
+    };
+
+    // ── DOM Utilities ──────────────────────────────────────────────────────────
+
+    function $(sel, ctx) { return (ctx || document).querySelector(sel); }
+    function $$(sel, ctx) { return Array.from((ctx || document).querySelectorAll(sel)); }
+
+    function el(tag, attrs, ...children) {
+        const node = document.createElement(tag);
+        if (attrs) Object.entries(attrs).forEach(([k, v]) => {
+            if (k === 'class') node.className = v;
+            else if (k === 'html') node.innerHTML = v;
+            else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+            else node.setAttribute(k, v);
+        });
+        children.forEach((c) => {
+            if (c == null) return;
+            node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+        });
+        return node;
+    }
+
+    function setHTML(selector, html, ctx) {
+        const node = $(selector, ctx);
+        if (node) node.innerHTML = html;
+    }
+
+    function showLoading(selector, msg, ctx) {
+        setHTML(selector, `
+    <div class="loading-state">
+      <div class="spinner spinner-lg"></div>
+      <span class="text-muted">${msg || 'Loading…'}</span>
+    </div>
+  `, ctx);
+    }
+
+    function showEmpty(selector, title, desc, icon, ctx) {
+        setHTML(selector, `
+    <div class="empty-state">
+      <div class="empty-icon">${icon || '📭'}</div>
+      <div class="empty-title">${title}</div>
+      <p class="empty-desc">${desc || ''}</p>
+    </div>
+  `, ctx);
+    }
+
+    // ── Formatting Helpers ─────────────────────────────────────────────────────
+
+    function fmtDate(isoStr) {
+        if (!isoStr) return '—';
+        const d = new Date(isoStr);
+        if (isNaN(d)) return isoStr;
+        const now = new Date();
+        const diffMs = now - d;
+        const diffMin = Math.floor(diffMs / 60000);
+        const diffH = Math.floor(diffMs / 3600000);
+        const diffD = Math.floor(diffMs / 86400000);
+        if (diffMin < 60) return diffMin <= 1 ? 'just now' : `${diffMin}m ago`;
+        if (diffH < 24) return `${diffH}h ago`;
+        if (diffD < 7) return `${diffD}d ago`;
+        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: diffD > 365 ? 'numeric' : undefined });
+    }
+
+    function fmtNum(n) {
+        if (n == null) return '—';
+        return Number(n).toLocaleString();
+    }
+
+    function fmtPct(processed, total) {
+        if (!total) return 0;
+        return Math.min(100, Math.round((processed / total) * 100));
+    }
+
+    function senderInitial(sender) {
+        const name = sender || '?';
+        const clean = name.replace(/<[^>]+>/, '').trim();
+        return (clean[0] || '?').toUpperCase();
+    }
+
+    function statusBadge(status) {
+        const map = {
+            configured: ['success', 'Configured'],
+            missing: ['warning', 'Missing'],
+            'needs-update': ['warning', 'Needs update'],
+            running: ['accent', 'Running'],
+            paused: ['neutral', 'Paused'],
+            complete: ['success', 'Complete'],
+            error: ['error', 'Error'],
+            idle: ['neutral', 'Idle'],
+            imported: ['accent', 'Imported'],
+            pending: ['neutral', 'Pending'],
+            drive_error: ['warning', 'Drive error'],
+        };
+        const [type, label] = map[status] || ['neutral', status || '—'];
+        return `<span class="badge badge-${type}">${label}</span>`;
+    }
+
+    // ── Gmail label picker (nested labels / parent subtrees) ───────────────────
+
+    function newsyEsc(s) {
+        const d = document.createElement('div');
+        d.appendChild(document.createTextNode(s || ''));
+        return d.innerHTML;
+    }
+
+    function newsyEscAttr(s) {
+        return String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    }
+
+    function newsyGroupGmailLabels(labelObjs) {
+        const names = (labelObjs || []).map((l) => l.name).filter(Boolean).sort();
+        const byRoot = {};
+        names.forEach((name) => {
+            const i = name.indexOf('/');
+            const root = i === -1 ? name : name.slice(0, i);
+            if (!byRoot[root]) byRoot[root] = { root: root, childPaths: [], hasRootOnly: false };
+            if (i === -1) {
+                byRoot[root].hasRootOnly = true;
+            } else {
+                byRoot[root].childPaths.push(name);
+            }
+        });
+        return Object.keys(byRoot).sort().map((k) => byRoot[k]);
+    }
+
+    function newsyBuildGmailLabelPickerHtml(labelObjs, prefs) {
+        prefs = prefs || {};
+        const parentsSel = prefs.newsletterLabelParents || [];
+        const labelsSel = prefs.newsletterLabels || [];
+        const names = (labelObjs || []).map((l) => l.name).filter(Boolean);
+        if (!names.length) {
+            return '<p class="text-muted text-sm">No Gmail labels found.</p>';
+        }
+        const anyNested = names.some((n) => n.indexOf('/') !== -1);
+
+        if (!anyNested) {
+            let h = '<div class="label-grid" id="label-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:400px;overflow-y:auto;padding-right:4px">';
+            names.sort().forEach((name) => {
+                const sel = labelsSel.indexOf(name) !== -1;
+                h += '<label class="label-chip' + (sel ? ' selected' : '') + '"><input type="checkbox" class="lbl-flat" value="' + newsyEscAttr(name) + '" ' +
+                    (sel ? 'checked ' : '') + 'onchange="this.closest(\'.label-chip\').classList.toggle(\'selected\',this.checked)"><span>🏷 ' + newsyEsc(name) + '</span></label>';
+            });
+            h += '</div>';
+            return h;
+        }
+
+        const groups = newsyGroupGmailLabels(labelObjs);
+        let html = '<div class="label-tree" id="label-grid" style="display:flex;flex-direction:column;gap:10px;max-height:420px;overflow-y:auto;padding-right:4px">';
+        groups.forEach((g) => {
+            html += '<div class="label-tree-group" style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--surface-2)">';
+            if (g.childPaths.length === 0 && g.hasRootOnly) {
+                const sel = labelsSel.indexOf(g.root) !== -1;
+                html += '<label class="label-chip' + (sel ? ' selected' : '') + '">';
+                html += '<input type="checkbox" class="lbl-flat" value="' + newsyEscAttr(g.root) + '" ' + (sel ? 'checked ' : '') +
+                    'onchange="this.closest(\'.label-chip\').classList.toggle(\'selected\',this.checked)">';
+                html += '<span>🏷 ' + newsyEsc(g.root) + '</span></label>';
+                html += '</div>';
+                return;
+            }
+
+            const parentActive = g.childPaths.length > 0 && parentsSel.indexOf(g.root) !== -1;
+
+            if (g.childPaths.length > 0) {
+                html += '<label class="form-check" style="font-weight:600;margin-bottom:8px">';
+                html += '<input type="checkbox" class="lbl-parent" data-parent-root="' + newsyEscAttr(g.root) + '" ' +
+                    (parentActive ? 'checked ' : '') + 'onchange="newsyOnLabelParentToggle(this)">';
+                html += '<span>All under <code style="font-size:12px">' + newsyEsc(g.root) + '/</code> ' +
+                    '<span class="text-sm text-muted">(' + g.childPaths.length + ' sublabels)</span></span></label>';
+                html += '<div class="lbl-children" style="padding-left:10px;display:flex;flex-direction:column;gap:4px">';
+                g.childPaths.sort().forEach((full) => {
+                    const short = full.slice(g.root.length + 1);
+                    const chOn = parentActive || labelsSel.indexOf(full) !== -1;
+                    html += '<label class="form-check text-sm">';
+                    html += '<input type="checkbox" class="lbl-child" data-full-path="' + newsyEscAttr(full) + '" data-root="' + newsyEscAttr(g.root) + '" ' +
+                        (chOn ? 'checked ' : '') + (parentActive ? 'disabled ' : '') + 'onchange="newsyOnLabelChildToggle(this)">';
+                    html += '<span>' + newsyEsc(short) + ' <span class="text-muted">(' + newsyEsc(full) + ')</span></span></label>';
+                });
+                html += '</div>';
+            }
+
+            if (g.hasRootOnly) {
+                const underParent = g.childPaths.length > 0 && parentsSel.indexOf(g.root) !== -1;
+                const rootChecked = underParent || labelsSel.indexOf(g.root) !== -1;
+                html += '<label class="form-check text-sm" style="margin-top:' + (g.childPaths.length ? '10px' : '0') + '">';
+                html += '<input type="checkbox" class="lbl-root-leaf" data-full-path="' + newsyEscAttr(g.root) + '" ' +
+                    (rootChecked ? 'checked ' : '') + (underParent ? 'disabled ' : '') + 'onchange="newsyOnLabelRootLeafToggle(this)">';
+                html += '<span>Also include mail tagged only at <code style="font-size:12px">' + newsyEsc(g.root) + '</code> ' +
+                    '<span class="text-muted">(same name as the folder; not only subtags)</span></span></label>';
+            }
+            html += '</div>';
+        });
+        html += '</div>';
+        return html;
+    }
+
+    function newsyOnLabelParentToggle(cb) {
+        const group = cb.closest('.label-tree-group');
+        if (!group) return;
+        const children = group.querySelectorAll('.lbl-child');
+        const rootLeaf = group.querySelector('.lbl-root-leaf');
+        if (cb.checked) {
+            children.forEach((c) => { c.checked = true; c.disabled = true; });
+            if (rootLeaf) { rootLeaf.checked = true; rootLeaf.disabled = true; }
+        } else {
+            children.forEach((c) => { c.disabled = false; c.checked = false; });
+            if (rootLeaf) { rootLeaf.disabled = false; rootLeaf.checked = false; }
+        }
+    }
+
+    function newsyOnLabelChildToggle() { }
+
+    function newsyOnLabelRootLeafToggle(cb) {
+        const group = cb.closest('.label-tree-group');
+        const par = group && group.querySelector('.lbl-parent');
+        if (par && par.checked) {
+            cb.checked = true;
+            cb.disabled = true;
+        }
+    }
+
+    function newsyCollectGmailLabelPicker(root) {
+        const scope = root || document;
+        const parents = Array.from(scope.querySelectorAll('.lbl-parent:checked')).map((c) => c.getAttribute('data-parent-root')).filter(Boolean);
+        const labels = [];
+        scope.querySelectorAll('.lbl-flat:checked').forEach((c) => labels.push(c.value));
+        scope.querySelectorAll('.lbl-child:checked:not(:disabled)').forEach((c) => {
+            const v = c.getAttribute('data-full-path');
+            if (v) labels.push(v);
+        });
+        scope.querySelectorAll('.lbl-root-leaf:checked:not(:disabled)').forEach((c) => {
+            const v = c.getAttribute('data-full-path');
+            if (v) labels.push(v);
+        });
+        return { newsletterLabelParents: parents, newsletterLabels: labels };
+    }
+
+    // ── Backfill Status Poller ─────────────────────────────────────────────────
+
+    const BackfillPoller = {
+        intervalId: null,
+        onUpdate: null,
+
+        start(onUpdate) {
+            this.onUpdate = onUpdate;
+            if (this.intervalId) return;
+            this.intervalId = setInterval(() => this._tick(), 10000);
+            this._tick();
+        },
+
+        stop() {
+            if (this.intervalId) { clearInterval(this.intervalId); this.intervalId = null; }
+        },
+
+        async _tick() {
+            try {
+                const state = await API.getBackfillState();
+                if (this.onUpdate) this.onUpdate(state);
+                if (state && (state.status === 'complete' || state.status === 'error')) this.stop();
+            } catch (_) { }
+        },
+    };
+
+    // ── Init ───────────────────────────────────────────────────────────────────
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        Toast.init();
+
+        // Nav click handlers
+        document.querySelectorAll('.nav-item[data-route]').forEach((btn) => {
+            btn.addEventListener('click', () => Router.navigate(btn.dataset.route));
+        });
+
+        // Set app state from server-injected values
+        App.setupComplete = window.__NEWSY_SETUP_COMPLETE__ === true;
+        App.userEmail = window.__NEWSY_USER_EMAIL__ || '';
+
+        // Update user avatar
+        const avatarEl = document.querySelector('.sidebar-user-avatar');
+        const emailEl = document.querySelector('.sidebar-user-email');
+        if (avatarEl) avatarEl.textContent = (App.userEmail[0] || 'N').toUpperCase();
+        if (emailEl) emailEl.textContent = App.userEmail || 'User';
+
+        Router.init();
+    });
+</script>

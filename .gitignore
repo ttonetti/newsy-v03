@@ -1,0 +1,14 @@
+# Secrets — nunca subir al repositorio
+.env
+*.key
+secrets.json
+
+# clasp local auth
+.clasprc.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/settings.json

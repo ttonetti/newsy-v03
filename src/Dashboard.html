@@ -1,0 +1,392 @@
+<div class="page active animate-in" data-page-id="dashboard">
+
+  <!-- Page header -->
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Dashboard</h1>
+      <div class="page-subtitle" id="dashDate">Cargando…</div>
+    </div>
+    <div style="display:flex;gap:var(--s3);">
+      <button class="btn btn-secondary btn-sm" onclick="dashGenerateDigest()">📰 Generar periódico</button>
+      <button class="btn btn-primary btn-sm" onclick="dashStartSync()">⚡ Sincronizar</button>
+    </div>
+  </div>
+
+  <div class="page-content" style="display:flex;flex-direction:column;gap:var(--s6);">
+
+    <!-- Stats row -->
+    <div class="stats-grid" id="statsGrid">
+      <div class="stat-card skeleton" style="height:96px;"></div>
+      <div class="stat-card skeleton" style="height:96px;"></div>
+      <div class="stat-card skeleton" style="height:96px;"></div>
+      <div class="stat-card skeleton" style="height:96px;"></div>
+    </div>
+
+    <!-- Sync progress (shown only when syncing) -->
+    <div class="card" id="syncProgress" style="display:none;">
+      <div class="card-header">
+        <span class="card-title">⚡ Sincronización en curso</span>
+        <button class="btn btn-ghost btn-sm" onclick="dashCancelSync()">Cancelar</button>
+      </div>
+      <div class="card-body">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--s3);">
+          <span style="font-size:var(--text-subhead);color:var(--label-secondary);" id="syncLabel">Iniciando…</span>
+          <span style="font-size:var(--text-subhead);font-weight:600;" id="syncPct">0%</span>
+        </div>
+        <div class="progress-wrap">
+          <div class="progress-bar progress-animated" id="syncBar" style="width:2%;"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:var(--s2);font-size:var(--text-caption);color:var(--label-tertiary);">
+          <span id="syncProcessed">0 procesados</span>
+          <span id="syncTotal">de 0 estimados</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Two-column layout -->
+    <div style="display:grid;grid-template-columns:1fr 360px;gap:var(--s6);">
+
+      <!-- Recent newsletters -->
+      <div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--s4);">
+          <h2 style="font-size:var(--text-title3);font-weight:700;letter-spacing:-0.01em;">Newsletters recientes</h2>
+          <button class="btn btn-ghost btn-sm" onclick="navigate('hemeroteca')">Ver todas →</button>
+        </div>
+        <div class="newsletter-list" id="recentList">
+          ${[1,2,3,4,5].map(() => `
+            <div class="newsletter-item" style="gap:var(--s3);">
+              <div class="skeleton" style="width:8px;height:8px;border-radius:50%;margin-top:6px;flex-shrink:0;"></div>
+              <div style="flex:1;">
+                <div class="skeleton" style="height:18px;width:70%;margin-bottom:6px;border-radius:4px;"></div>
+                <div class="skeleton" style="height:13px;width:40%;border-radius:4px;"></div>
+              </div>
+            </div>`).join('')}
+        </div>
+      </div>
+
+      <!-- Right column -->
+      <div style="display:flex;flex-direction:column;gap:var(--s4);">
+
+        <!-- Topics -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">🏷️ Topics</span>
+            <button class="btn btn-ghost btn-sm" onclick="navigate('topics')">Gestionar</button>
+          </div>
+          <div class="card-body" style="padding:var(--s4);">
+            <div id="topicChips" style="display:flex;flex-wrap:wrap;gap:var(--s2);">
+              <div class="skeleton" style="height:26px;width:80px;border-radius:var(--r-full);"></div>
+              <div class="skeleton" style="height:26px;width:100px;border-radius:var(--r-full);"></div>
+              <div class="skeleton" style="height:26px;width:70px;border-radius:var(--r-full);"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recent digests -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">🗞️ Periódicos recientes</span>
+          </div>
+          <div id="digestList" style="padding:0 var(--s4);">
+            <div class="empty-state" style="padding:var(--s8);">
+              <div class="empty-desc">Ningún periódico generado todavía</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- System status -->
+        <div class="card">
+          <div class="card-header"><span class="card-title">⚙️ Estado del sistema</span></div>
+          <div class="card-body" style="padding:var(--s4);display:flex;flex-direction:column;gap:var(--s3);">
+            <div class="status-row" id="statusClaude">
+              <span style="font-size:var(--text-footnote);color:var(--label-secondary);">Claude API</span>
+              <span class="status-badge" data-status="loading">…</span>
+            </div>
+            <div class="status-row" id="statusTriggers">
+              <span style="font-size:var(--text-footnote);color:var(--label-secondary);">Triggers activos</span>
+              <span class="status-badge" data-status="loading">…</span>
+            </div>
+            <div style="margin-top:var(--s2);display:flex;flex-direction:column;gap:var(--s2);">
+              <a id="linkDrive" href="#" target="_blank" style="font-size:var(--text-caption);color:var(--accent);display:none;">
+                📁 Abrir carpeta en Drive
+              </a>
+              <a id="linkSheet" href="#" target="_blank" style="font-size:var(--text-caption);color:var(--accent);display:none;">
+                📊 Abrir base de datos (Sheets)
+              </a>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<style>
+.status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--separator);
+}
+.status-row:last-child { border-bottom: none; }
+.status-badge {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: var(--r-full);
+  background: var(--bg-tertiary);
+  color: var(--label-secondary);
+}
+.status-badge[data-status="ok"] { background: rgba(48,209,88,.15); color: var(--accent-success); }
+.status-badge[data-status="error"] { background: rgba(255,69,58,.15); color: var(--accent-danger); }
+.status-badge[data-status="loading"] { animation: pulse 1.5s infinite; }
+@keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.4; } }
+</style>
+
+<script>
+let syncPollInterval = null;
+
+function dashboardInit() {
+  // Set date
+  const now = new Date();
+  document.getElementById('dashDate').textContent =
+    now.toLocaleDateString('es-ES', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+
+  loadDashboardData();
+}
+
+function loadDashboardData() {
+  google.script.run
+    .withSuccessHandler(progress => {
+      renderStats(progress.stats);
+      renderTopics(progress.triggers);
+      renderStatus(progress);
+      if (progress.sync.inProgress) showSyncProgress(progress.sync);
+    })
+    .withFailureHandler(e => console.error('Dashboard load error:', e))
+    .serverGetProgress();
+
+  google.script.run
+    .withSuccessHandler(renderNewsletters)
+    .withFailureHandler(() => {})
+    .serverGetRecentNewsletters(10);
+
+  google.script.run
+    .withSuccessHandler(renderTopicChips)
+    .withFailureHandler(() => {})
+    .serverGetTopics();
+
+  google.script.run
+    .withSuccessHandler(renderDigests)
+    .withFailureHandler(() => {})
+    .serverGetRecentDigests(3);
+}
+
+function renderStats(stats) {
+  if (!stats) return;
+  document.getElementById('statsGrid').innerHTML = [
+    { value: (stats.totalNewsletters || 0).toLocaleString('es-ES'), label: 'Newsletters guardadas', accent: false },
+    { value: stats.totalTopics || 0, label: 'Topics', accent: false },
+    { value: stats.totalDigests || 0, label: 'Periódicos generados', accent: false },
+    { value: stats.latestDate ? formatDate(stats.latestDate) : '—', label: 'Última newsletter', accent: true },
+  ].map(s => `
+    <div class="stat-card">
+      <div class="stat-value ${s.accent ? 'stat-accent' : ''}">${s.value}</div>
+      <div class="stat-label">${s.label}</div>
+    </div>`).join('');
+}
+
+function renderNewsletters(newsletters) {
+  const list = document.getElementById('recentList');
+  if (!newsletters || newsletters.length === 0) {
+    list.innerHTML = `<div class="empty-state">
+      <div class="empty-icon">📬</div>
+      <div class="empty-title">Sin newsletters</div>
+      <div class="empty-desc">Haz una sincronización para importar tus newsletters.</div>
+    </div>`;
+    return;
+  }
+  list.innerHTML = newsletters.map(nl => `
+    <div class="newsletter-item" ${nl.driveFileId ? `onclick="openDriveFile('${nl.driveFileId}')"` : ''}>
+      <div class="newsletter-topic-dot" style="background:${topicColor(nl.topicLabel)};"></div>
+      <div class="newsletter-info">
+        <div class="newsletter-subject">${escapeHtml(nl.subject)}</div>
+        <div class="newsletter-meta">
+          <span>${escapeHtml(nl.fromName || nl.fromEmail)}</span>
+          <span>·</span>
+          <span>${escapeHtml(nl.topicLabel)}</span>
+          <span>·</span>
+          <span>${formatDate(nl.receivedDate)}</span>
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+function renderTopicChips(topics) {
+  if (!topics || topics.length === 0) {
+    document.getElementById('topicChips').innerHTML = '<span style="font-size:var(--text-caption);color:var(--label-tertiary);">Sin topics configurados</span>';
+    return;
+  }
+  document.getElementById('topicChips').innerHTML = topics
+    .sort((a, b) => b.newsletterCount - a.newsletterCount)
+    .map(t => `
+      <span class="topic-chip ${t.isFavorite ? 'favorite' : ''}">
+        ${t.isFavorite ? '⭐' : ''}${escapeHtml(t.displayName)}
+        ${t.newsletterCount > 0 ? `<span style="color:var(--label-tertiary);">${t.newsletterCount}</span>` : ''}
+      </span>`).join('');
+}
+
+function renderDigests(digests) {
+  const list = document.getElementById('digestList');
+  if (!digests || digests.length === 0) {
+    list.innerHTML = `<div class="empty-state" style="padding:var(--s8);">
+      <div class="empty-desc">Ningún periódico generado todavía</div>
+    </div>`;
+    return;
+  }
+  const labels = { morning: '☀️ Mañana', afternoon: '🌤️ Tarde', evening: '🌙 Noche' };
+  list.innerHTML = digests.map(d => `
+    <div style="padding:12px 0;border-bottom:1px solid var(--separator);display:flex;align-items:center;justify-content:space-between;">
+      <div>
+        <div style="font-size:var(--text-footnote);font-weight:600;">${labels[d.type] || d.type}</div>
+        <div style="font-size:var(--text-caption);color:var(--label-tertiary);">${d.date} · ${d.newsletterCount} newsletters</div>
+      </div>
+      ${d.googleDocUrl ? `<a href="${d.googleDocUrl}" target="_blank" class="btn btn-ghost btn-sm">Leer</a>` : ''}
+    </div>`).join('');
+}
+
+function renderStatus(progress) {
+  // Claude
+  const claudeEl = document.getElementById('statusClaude').querySelector('.status-badge');
+  if (claudeEl) {
+    claudeEl.dataset.status = progress.claudeAvailable ? 'ok' : 'error';
+    claudeEl.textContent = progress.claudeAvailable ? 'Conectado' : 'Sin API key';
+  }
+
+  // Triggers
+  const triggerEl = document.getElementById('statusTriggers').querySelector('.status-badge');
+  if (triggerEl) {
+    const count = progress.triggers?.length || 0;
+    triggerEl.dataset.status = count > 0 ? 'ok' : 'error';
+    triggerEl.textContent = count > 0 ? `${count} activos` : 'Sin configurar';
+  }
+
+  // Drive link
+  if (progress.driveFolder) {
+    const el = document.getElementById('linkDrive');
+    el.href = progress.driveFolder;
+    el.style.display = '';
+  }
+
+  // Sheet link
+  if (progress.dbSheet) {
+    const el = document.getElementById('linkSheet');
+    el.href = progress.dbSheet;
+    el.style.display = '';
+  }
+}
+
+function showSyncProgress(sync) {
+  document.getElementById('syncProgress').style.display = '';
+  updateSyncUI(sync);
+  if (!syncPollInterval) {
+    syncPollInterval = setInterval(pollSync, 5000);
+  }
+}
+
+function updateSyncUI(sync) {
+  document.getElementById('syncLabel').textContent = sync.currentLabel ? `Procesando: ${sync.currentLabel}` : 'Procesando…';
+  document.getElementById('syncPct').textContent = `${sync.percentage || 0}%`;
+  document.getElementById('syncBar').style.width = `${Math.max(2, sync.percentage || 0)}%`;
+  document.getElementById('syncProcessed').textContent = `${(sync.processed || 0).toLocaleString('es-ES')} procesados`;
+  document.getElementById('syncTotal').textContent = `de ~${(sync.total || 0).toLocaleString('es-ES')} estimados`;
+}
+
+function pollSync() {
+  google.script.run
+    .withSuccessHandler(sync => {
+      if (!sync.inProgress) {
+        clearInterval(syncPollInterval);
+        syncPollInterval = null;
+        document.getElementById('syncProgress').style.display = 'none';
+        showToast('✅ Sincronización completa', 'success', 5000);
+        loadDashboardData();
+      } else {
+        updateSyncUI(sync);
+      }
+    })
+    .withFailureHandler(() => {})
+    .serverGetSyncStatus();
+}
+
+function dashStartSync() {
+  google.script.run
+    .withSuccessHandler(result => {
+      if (result.error) { showToast('❌ ' + result.error, 'error'); return; }
+      showToast('⚡ Sincronización iniciada', 'success');
+      showSyncProgress(result);
+    })
+    .withFailureHandler(e => showToast('Error: ' + e.message, 'error'))
+    .serverStartSync({});
+}
+
+function dashCancelSync() {
+  google.script.run
+    .withSuccessHandler(() => {
+      clearInterval(syncPollInterval);
+      syncPollInterval = null;
+      document.getElementById('syncProgress').style.display = 'none';
+      showToast('Sincronización cancelada', 'info');
+    })
+    .serverCancelSync();
+}
+
+function dashGenerateDigest() {
+  const btn = event.target;
+  btn.classList.add('btn-loading');
+  btn.disabled = true;
+  const hour = new Date().getHours();
+  const type = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
+  google.script.run
+    .withSuccessHandler(result => {
+      btn.classList.remove('btn-loading');
+      btn.disabled = false;
+      if (result.skipped) { showToast('Sin newsletters nuevas para el periódico', 'info'); return; }
+      showToast(`📰 Periódico generado (${result.newsletterCount} newsletters)`, 'success', 5000);
+      if (result.docUrl) window.open(result.docUrl, '_blank');
+      loadDashboardData();
+    })
+    .withFailureHandler(e => {
+      btn.classList.remove('btn-loading');
+      btn.disabled = false;
+      showToast('Error: ' + e.message, 'error');
+    })
+    .serverGenerateDigest(type);
+}
+
+function openDriveFile(fileId) {
+  window.open(`https://drive.google.com/file/d/${fileId}/view`, '_blank');
+}
+
+function topicColor(label) {
+  const colors = ['#0A84FF','#30D158','#FF9F0A','#FF453A','#BF5AF2','#FF375F','#32ADE6','#AC8E68'];
+  let hash = 0;
+  for (const c of (label || '')) hash = (hash * 31 + c.charCodeAt(0)) & 0xFFFF;
+  return colors[hash % colors.length];
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// Auto-init when dashboard is shown
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', dashboardInit);
+} else {
+  dashboardInit();
+}
+</script>

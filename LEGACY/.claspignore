@@ -1,0 +1,8 @@
+**/*.env
+**/*.local
+node_modules/**
+package.json
+package-lock.json
+.clasp.json
+.gitignore
+README.md

@@ -1,0 +1,343 @@
+<div class="setup-shell">
+<div class="setup-card animate-in">
+
+  <div class="setup-header">
+    <div class="setup-logo">NEWSY</div>
+    <div class="setup-step-label" id="stepLabel">Paso 1 de 4</div>
+  </div>
+
+  <div class="setup-body" id="setupBody">
+    <!-- Steps rendered by JS -->
+  </div>
+
+  <div class="setup-footer">
+    <div class="step-dots" id="stepDots"></div>
+    <div style="display:flex;gap:var(--s3);align-items:center;">
+      <button class="btn btn-secondary btn-sm" id="btnBack" onclick="stepBack()" style="display:none;">Atrás</button>
+      <button class="btn btn-primary" id="btnNext" onclick="stepNext()">Siguiente →</button>
+    </div>
+  </div>
+</div>
+</div>
+
+<script>
+// ——————————— Setup Wizard State ———————————
+const setup = {
+  step: 0,
+  totalSteps: 4,
+  email: '',
+  claudeApiKey: '',
+  driveFolderId: '',
+  emailTo: '',
+  labels: [],
+  selectedLabels: [],
+  topics: [],
+};
+
+const STEPS = [
+  { id: 'welcome',    title: 'Bienvenida',         label: 'Paso 1 de 4' },
+  { id: 'gmail',      title: 'Gmail & Labels',      label: 'Paso 2 de 4' },
+  { id: 'drive',      title: 'Google Drive',        label: 'Paso 3 de 4' },
+  { id: 'api',        title: 'Claude API',          label: 'Paso 4 de 4' },
+];
+
+// ——————————— Step renderers ———————————
+
+function renderStep0() {
+  return `
+    <div class="setup-step-title">Tu hemeroteca personal de newsletters</div>
+    <div class="setup-step-desc">
+      NEWSY escanea tu Gmail, guarda tus newsletters en Drive y te genera un periódico personalizado tres veces al día con Claude.
+    </div>
+    <div style="display:flex;flex-direction:column;gap:var(--s3);margin-bottom:var(--s6);">
+      ${['📬 Detecta y organiza tus newsletters automáticamente',
+         '📁 Guarda el HTML original en Drive por topic y fecha',
+         '📰 Genera un periódico diario con análisis de Claude',
+         '🔍 Hemeroteca searchable — hasta 500k+ newsletters',
+         '⏰ Monitoriza tu correo cada 30 minutos'].map(f => `
+        <div style="display:flex;align-items:flex-start;gap:var(--s3);font-size:var(--text-subhead);">
+          <span>${f}</span>
+        </div>`).join('')}
+    </div>
+    <div class="form-group">
+      <div class="form-label">Tu cuenta de correo</div>
+      <div style="font-size:var(--text-subhead);color:var(--label-secondary);background:var(--bg-tertiary);
+                  border-radius:var(--r-lg);padding:12px var(--s4);border:1px solid var(--separator);">
+        ${setup.email || 'Cargando…'}
+      </div>
+    </div>`;
+}
+
+function renderStep1() {
+  const grouped = groupLabelsByParent(setup.labels);
+  return `
+    <div class="setup-step-title">¿Dónde están tus newsletters?</div>
+    <div class="setup-step-desc">
+      Selecciona la etiqueta raíz donde guardas tus newsletters. NEWSY detectará automáticamente las subetiquetas como topics.
+    </div>
+
+    <div class="form-group">
+      <div class="form-label">Filtrar etiquetas</div>
+      <input type="text" class="form-input" id="labelSearch" placeholder="Buscar etiqueta…"
+             oninput="filterLabels(this.value)" autocomplete="off">
+    </div>
+
+    <div class="label-list" id="labelList">
+      ${setup.labels.length === 0
+        ? '<div style="color:var(--label-tertiary);text-align:center;padding:var(--s8);">Cargando etiquetas…</div>'
+        : renderLabelItems(setup.labels)
+      }
+    </div>
+    <div style="font-size:var(--text-caption);color:var(--label-tertiary);margin-top:var(--s3);">
+      <span id="selectedCount">${setup.selectedLabels.length}</span> etiquetas seleccionadas
+    </div>`;
+}
+
+function renderLabelItems(labels) {
+  return labels.map(l => {
+    const checked = setup.selectedLabels.some(s => s.id === l.id);
+    return `
+      <label class="label-item label-depth-${l.depth}" style="display:flex;align-items:center;gap:var(--s3);">
+        <input type="checkbox" value="${l.id}" data-label='${JSON.stringify(l)}'
+               ${checked ? 'checked' : ''} onchange="toggleLabel(this)">
+        <div class="label-item-info">
+          <div class="label-item-name">${l.displayName}</div>
+          ${l.messageCount ? `<div class="label-item-count">${l.messageCount.toLocaleString('es-ES')} mensajes</div>` : ''}
+        </div>
+      </label>`;
+  }).join('');
+}
+
+function filterLabels(q) {
+  const filtered = q
+    ? setup.labels.filter(l => l.name.toLowerCase().includes(q.toLowerCase()))
+    : setup.labels;
+  document.getElementById('labelList').innerHTML = renderLabelItems(filtered);
+}
+
+function toggleLabel(checkbox) {
+  const label = JSON.parse(checkbox.dataset.label);
+  if (checkbox.checked) {
+    if (!setup.selectedLabels.some(s => s.id === label.id)) {
+      setup.selectedLabels.push(label);
+    }
+  } else {
+    setup.selectedLabels = setup.selectedLabels.filter(s => s.id !== label.id);
+  }
+  const countEl = document.getElementById('selectedCount');
+  if (countEl) countEl.textContent = setup.selectedLabels.length;
+}
+
+function groupLabelsByParent(labels) {
+  const roots = labels.filter(l => !l.parentName);
+  const children = labels.filter(l => l.parentName);
+  return { roots, children };
+}
+
+function renderStep2() {
+  return `
+    <div class="setup-step-title">¿Dónde guardar en Drive?</div>
+    <div class="setup-step-desc">
+      NEWSY creará una carpeta <strong>NEWSY/</strong> dentro de la carpeta que elijas, con subcarpetas para cada topic, año y mes.
+    </div>
+
+    <div class="form-group">
+      <div class="form-label">ID de la carpeta de Google Drive</div>
+      <input type="text" class="form-input" id="driveFolderId" placeholder="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms"
+             value="${setup.driveFolderId}"
+             oninput="setup.driveFolderId=this.value">
+      <div class="form-hint">
+        Abre la carpeta en Drive → la ID es la parte final de la URL:<br>
+        <code style="font-family:var(--font-mono);font-size:11px;color:var(--accent);">drive.google.com/drive/folders/<strong>[ESTA PARTE]</strong></code>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <div class="form-label">Tu email (para recibir el periódico diario)</div>
+      <input type="email" class="form-input" id="emailTo" placeholder="tu@email.com"
+             value="${setup.emailTo || setup.email}"
+             oninput="setup.emailTo=this.value">
+    </div>
+
+    <div style="background:var(--bg-tertiary);border-radius:var(--r-lg);padding:var(--s4);font-size:var(--text-caption);color:var(--label-secondary);">
+      📁 Estructura que se creará:<br>
+      <span style="font-family:var(--font-mono);color:var(--label-primary);">
+        TuCarpeta/<br>
+        └── NEWSY/<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;├── _Digests/<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;├── [topic1]/2024/01_enero/<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;└── [topic2]/2024/…/
+      </span>
+    </div>`;
+}
+
+function renderStep3() {
+  return `
+    <div class="setup-step-title">Conectar Claude</div>
+    <div class="setup-step-desc">
+      NEWSY usa Claude para resumir newsletters y generar tu periódico diario. Tu API key se guarda como secreto en GAS, nunca en el código.
+    </div>
+
+    <div class="form-group">
+      <div class="form-label">Claude API Key</div>
+      <input type="password" class="form-input" id="claudeKey" placeholder="sk-ant-api03-…"
+             value="${setup.claudeApiKey}"
+             oninput="setup.claudeApiKey=this.value"
+             autocomplete="new-password">
+      <div class="form-hint">
+        Consíguela en <strong>console.anthropic.com</strong> → API Keys.<br>
+        Se guardará cifrada como Script Property. Puedes añadirla después si no la tienes ahora.
+      </div>
+    </div>
+
+    <div style="background:rgba(10,132,255,0.08);border:1px solid rgba(10,132,255,0.25);
+                border-radius:var(--r-lg);padding:var(--s4);font-size:var(--text-caption);color:var(--label-secondary);">
+      🔒 Seguridad: la key se almacena en <strong>PropertiesService.getScriptProperties()</strong>,
+      no en el código fuente ni en el repositorio de GitHub. Solo tú tienes acceso.
+    </div>
+
+    <div class="form-group" style="margin-top:var(--s5);">
+      <div class="form-label">Modelo de Claude</div>
+      <select class="form-input" id="claudeModel" onchange="setup.claudeModel=this.value">
+        <option value="claude-sonnet-4-6" selected>Claude Sonnet 4.6 (Recomendado)</option>
+        <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5 (Más económico)</option>
+        <option value="claude-opus-4-7">Claude Opus 4.7 (Más potente)</option>
+      </select>
+    </div>`;
+}
+
+// ——————————— Navigation ———————————
+
+function renderCurrentStep() {
+  const step = STEPS[setup.step];
+  document.getElementById('stepLabel').textContent = step.label;
+
+  // Dots
+  const dots = document.getElementById('stepDots');
+  dots.innerHTML = STEPS.map((_, i) =>
+    `<div class="step-dot ${i < setup.step ? 'done' : i === setup.step ? 'active' : ''}"></div>`
+  ).join('');
+
+  // Back/Next buttons
+  const btnBack = document.getElementById('btnBack');
+  const btnNext = document.getElementById('btnNext');
+  btnBack.style.display = setup.step > 0 ? '' : 'none';
+  btnNext.textContent = setup.step === STEPS.length - 1 ? '¡Empezar!' : 'Siguiente →';
+
+  // Body
+  const bodies = [renderStep0, renderStep1, renderStep2, renderStep3];
+  document.getElementById('setupBody').innerHTML = bodies[setup.step]();
+}
+
+function stepNext() {
+  if (!validateStep(setup.step)) return;
+  if (setup.step === STEPS.length - 1) {
+    return completeSetup();
+  }
+  if (setup.step === 0 && setup.labels.length === 0) {
+    loadLabels(); // start loading labels for step 1
+  }
+  setup.step++;
+  renderCurrentStep();
+}
+
+function stepBack() {
+  if (setup.step > 0) { setup.step--; renderCurrentStep(); }
+}
+
+function validateStep(step) {
+  if (step === 1 && setup.selectedLabels.length === 0) {
+    showSetupError('Selecciona al menos una etiqueta.');
+    return false;
+  }
+  if (step === 2) {
+    const id = document.getElementById('driveFolderId')?.value?.trim();
+    if (!id) { showSetupError('Introduce el ID de la carpeta de Drive.'); return false; }
+    setup.driveFolderId = id;
+    setup.emailTo = document.getElementById('emailTo')?.value?.trim() || setup.email;
+  }
+  if (step === 3) {
+    setup.claudeApiKey = document.getElementById('claudeKey')?.value?.trim() || '';
+    setup.claudeModel = document.getElementById('claudeModel')?.value || 'claude-sonnet-4-6';
+  }
+  return true;
+}
+
+function showSetupError(msg) {
+  let err = document.getElementById('setupError');
+  if (!err) {
+    err = document.createElement('div');
+    err.id = 'setupError';
+    err.className = 'form-error';
+    err.style.cssText = 'margin-top:var(--s4);text-align:center;';
+    document.getElementById('setupBody').appendChild(err);
+  }
+  err.textContent = msg;
+  setTimeout(() => { if (err) err.textContent = ''; }, 4000);
+}
+
+function loadLabels() {
+  google.script.run
+    .withSuccessHandler(labels => {
+      setup.labels = labels || [];
+      if (setup.step === 1) renderCurrentStep();
+    })
+    .withFailureHandler(e => showSetupError('Error cargando etiquetas: ' + e.message))
+    .serverScanLabels();
+}
+
+function completeSetup() {
+  const btn = document.getElementById('btnNext');
+  btn.classList.add('btn-loading');
+  btn.disabled = true;
+
+  const topics = setup.selectedLabels.map(l => ({
+    id: l.id + '_topic',
+    labelId: l.id,
+    labelName: l.name,
+    parentLabelId: '',
+    parentLabelName: l.parentName || '',
+    fullPath: l.name,
+    displayName: l.displayName,
+    driveFolderId: '',
+    driveFolderUrl: '',
+    isFavorite: false,
+    newsletterCount: 0,
+    lastSyncDate: '',
+  }));
+
+  const data = {
+    DRIVE_ROOT_FOLDER_ID: setup.driveFolderId,
+    EMAIL_TO: setup.emailTo || setup.email,
+    CLAUDE_MODEL: setup.claudeModel || 'claude-sonnet-4-6',
+    claudeApiKey: setup.claudeApiKey,
+    driveFolderId: setup.driveFolderId,
+    emailTo: setup.emailTo || setup.email,
+    topics,
+  };
+
+  google.script.run
+    .withSuccessHandler(() => {
+      window.location.reload();
+    })
+    .withFailureHandler(e => {
+      btn.classList.remove('btn-loading');
+      btn.disabled = false;
+      showSetupError('Error: ' + e.message);
+    })
+    .serverCompleteSetup(data);
+}
+
+// ——————————— Init ———————————
+document.addEventListener('DOMContentLoaded', () => {
+  // Get user email first
+  google.script.run
+    .withSuccessHandler(email => {
+      setup.email = email || '';
+      setup.emailTo = email || '';
+      renderCurrentStep();
+    })
+    .withFailureHandler(() => renderCurrentStep())
+    .serverGetUserEmail();
+});
+</script>

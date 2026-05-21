@@ -1,0 +1,809 @@
+<!-- ── Onboarding / Setup Wizard ────────────────────────────────────────── -->
+<div id="view-onboarding" class="view">
+    <style>
+        .wizard-shell {
+            min-height: calc(100vh - var(--header-height));
+            display: flex;
+            align-items: flex-start;
+            justify-content: center;
+            padding: var(--space-10) var(--space-6);
+        }
+
+        .wizard-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--r-xl);
+            box-shadow: var(--shadow-lg);
+            width: 100%;
+            max-width: 640px;
+            overflow: hidden;
+        }
+
+        .wizard-progress-rail {
+            height: 3px;
+            background: var(--bg);
+        }
+
+        .wizard-progress-fill {
+            height: 100%;
+            background: var(--accent);
+            transition: width var(--t-slow);
+        }
+
+        .wizard-step-header {
+            padding: var(--space-8) var(--space-8) var(--space-5);
+        }
+
+        .wizard-step-number {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--accent);
+            text-transform: uppercase;
+            letter-spacing: .08em;
+            margin-bottom: var(--space-2);
+        }
+
+        .wizard-step-title {
+            font-family: var(--font-display);
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: -.4px;
+            margin-bottom: var(--space-2);
+        }
+
+        .wizard-step-desc {
+            font-size: 14px;
+            color: var(--text-secondary);
+            line-height: 1.6;
+        }
+
+        .wizard-body {
+            padding: 0 var(--space-8) var(--space-6);
+            min-height: 200px;
+        }
+
+        .wizard-footer {
+            padding: var(--space-5) var(--space-8);
+            border-top: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: var(--surface-2);
+        }
+
+        .wizard-step-counter {
+            font-size: 13px;
+            color: var(--text-tertiary);
+        }
+
+        .wizard-nav {
+            display: flex;
+            gap: var(--space-3);
+        }
+
+        /* Label selector */
+        .label-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: var(--space-2);
+            max-height: 260px;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+
+        .label-chip {
+            display: flex;
+            align-items: center;
+            gap: var(--space-2);
+            padding: 8px 12px;
+            border: 1.5px solid var(--border);
+            border-radius: var(--r-md);
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 500;
+            transition: border-color var(--t-fast), background var(--t-fast);
+            background: var(--surface);
+        }
+
+        .label-chip:hover {
+            border-color: var(--border-strong);
+            background: var(--surface-2);
+        }
+
+        .label-chip.selected {
+            border-color: var(--accent);
+            background: var(--accent-light);
+            color: var(--accent);
+        }
+
+        .label-chip input {
+            display: none;
+        }
+
+        /* Topic tags */
+        .topic-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: var(--space-2);
+        }
+
+        .topic-chip {
+            padding: 6px 14px;
+            border: 1.5px solid var(--border);
+            border-radius: var(--r-pill);
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            background: var(--surface);
+            transition: all var(--t-fast);
+            user-select: none;
+        }
+
+        .topic-chip:hover {
+            border-color: var(--border-strong);
+            background: var(--surface-2);
+        }
+
+        .topic-chip.selected {
+            border-color: var(--accent);
+            background: var(--accent-light);
+            color: var(--accent);
+        }
+    </style>
+
+    <div class="wizard-shell">
+        <div class="wizard-card">
+            <div class="wizard-progress-rail">
+                <div class="wizard-progress-fill" id="wiz-progress" style="width:14%"></div>
+            </div>
+
+            <div id="wiz-content">
+                <!-- Steps rendered by JS -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ── Wizard State ────────────────────────────────────────────────────────────
+        const WIZ = {
+            step: 0,
+            data: {},
+            labels: [],
+            TOTAL: 10,
+        };
+
+        const WIZ_STEPS = [
+            { id: 'welcome',       title: 'Welcome to Newsy',                    desc: 'Your personal AI newsletter intelligence hub. This wizard takes about 3 minutes.' },
+            { id: 'mailboxes',     title: 'Where are your newsletters?',          desc: 'Gmail uses tabs (Promotions, Updates…) and your own labels. Choose where Newsy should look — you can combine several options.' },
+            { id: 'labels',        title: 'Your Gmail labels',                    desc: 'Optional: pick labels where you already file newsletters. If you use tabs only, you can skip this.' },
+            { id: 'import_folder', title: 'Existing newsletter folder?',          desc: 'If you already have newsletters organized under a Gmail label folder (e.g. "Newsletters/…"), Newsy can import that whole structure automatically.' },
+            { id: 'discover',      title: 'Find newsletters in your inbox',       desc: 'Newsy can scan your inbox for subscription emails that aren\'t organized yet, and create labels for the ones you choose.' },
+            { id: 'topics',        title: 'Topics you care about',                desc: 'Select the AI and tech topics most relevant to you. You can change these later.' },
+            { id: 'drive',         title: 'Archive location',                     desc: 'Where should newsletters be saved in Google Drive?' },
+            { id: 'apikeys',       title: 'AI Provider API Keys',                 desc: 'Connect at least one AI provider for summaries and analysis. Keys are stored securely on the server — never in the browser.' },
+            { id: 'backfill',      title: 'Import history',                       desc: 'Do you want to import your existing newsletters? This runs safely in the background.' },
+            { id: 'complete',      title: 'All set!',                             desc: 'Newsy is ready. Your newsletters will be automatically imported and organized.' },
+        ];
+
+        function initOnboarding() {
+            if (App.setupComplete) { Router.navigate('#dashboard'); return; }
+            WIZ.step = 0;
+            renderWizStep();
+        }
+
+        function renderWizStep() {
+            const s = WIZ_STEPS[WIZ.step];
+            const pct = Math.round(((WIZ.step + 1) / WIZ.TOTAL) * 100);
+            $('#wiz-progress').style.width = pct + '%';
+
+            $('#wiz-content').innerHTML = `
+    <div class="wizard-step-header">
+      <div class="wizard-step-number">Step ${WIZ.step + 1} of ${WIZ.TOTAL}</div>
+      <h2 class="wizard-step-title">${s.title}</h2>
+      <p class="wizard-step-desc">${s.desc}</p>
+    </div>
+    <div class="wizard-body" id="wiz-body"></div>
+    <div class="wizard-footer">
+      <span class="wizard-step-counter">${pct}% complete</span>
+      <div class="wizard-nav">
+        ${WIZ.step > 0 ? '<button class="btn btn-secondary btn-sm" onclick="wizBack()">Back</button>' : ''}
+        <button class="btn btn-primary btn-sm" id="wiz-next-btn" onclick="wizNext()">
+          ${WIZ.step === WIZ.TOTAL - 1 ? 'Finish' : 'Continue'}
+        </button>
+      </div>
+    </div>
+  `;
+
+            // Render step body
+            const bodyFns = {
+                welcome: wizBodyWelcome, mailboxes: wizBodyMailboxes, labels: wizBodyLabels,
+                import_folder: wizBodyImportFolder, discover: wizBodyDiscover,
+                topics: wizBodyTopics, drive: wizBodyDrive, apikeys: wizBodyApiKeys,
+                backfill: wizBodyBackfill, complete: wizBodyComplete
+            };
+            const bodyFn = bodyFns[s.id];
+            if (bodyFn) bodyFn();
+        }
+
+        function wizBack() {
+            if (WIZ.step > 0) { WIZ.step--; renderWizStep(); }
+        }
+
+        async function wizNext() {
+            const stepId = WIZ_STEPS[WIZ.step].id;
+            const collectFns = {
+                mailboxes:     wizCollectMailboxes,
+                labels:        wizCollectLabels,
+                import_folder: wizCollectImportFolder,
+                discover:      wizCollectDiscover,
+                topics:        wizCollectTopics,
+                drive:         wizCollectDrive,
+                apikeys:       wizCollectApiKeys,
+                backfill:      wizCollectBackfill,
+            };
+            if (collectFns[stepId]) {
+                const ok = await collectFns[stepId]();
+                if (!ok) return;
+            }
+
+            if (WIZ.step === WIZ.TOTAL - 1) {
+                await wizFinish();
+                return;
+            }
+            WIZ.step++;
+            renderWizStep();
+        }
+
+        // ── Step Bodies ─────────────────────────────────────────────────────────────
+
+        function wizBodyWelcome() {
+            setHTML('#wiz-body', `
+    <div style="display:flex;flex-direction:column;gap:16px;padding-top:8px">
+      ${['🔎 Import & archive 15,000+ newsletters safely',
+                    '📊 Search, filter, and trend-track your reading',
+                    '🤖 AI summaries with Claude, OpenAI, or Gemini',
+                    '📰 Daily AI newspaper from your newsletters',
+                    '🔒 API keys stay secure on Google\'s servers'].map((f) =>
+                        `<div class="flex items-center gap-3"><span style="font-size:20px">${f.slice(0, 2)}</span><span style="font-size:14px">${f.slice(3)}</span></div>`
+                    ).join('')}
+    </div>
+  `);
+        }
+
+        function wizBodyMailboxes() {
+            const tabs = WIZ.data.gmailCategoryTabs || ['promotions', 'updates'];
+            const misc = WIZ.data.scanPrimaryMisc !== false;
+            function on(t) { return tabs.indexOf(t) !== -1 ? 'checked' : ''; }
+            setHTML('#wiz-body', `
+    <p class="text-sm text-muted mb-4">
+      In Gmail, <strong>tabs</strong> (Primary, Promotions, Updates…) are different from <strong>labels</strong> on the left.
+      Newsy can read both: tabs for mail Google already sorted, labels for tags you created yourself.
+    </p>
+    <div class="form-group mb-4">
+      <div class="form-label" style="margin-bottom:10px">Gmail category tabs</div>
+      <div class="flex flex-col gap-2">
+        <label class="form-check">
+          <input type="checkbox" id="mb-promotions" ${on('promotions')}>
+          <div><span class="font-medium">Promotions</span>
+            <div class="text-sm text-muted">Where many newsletters land if you use Gmail tabs.</div></div>
+        </label>
+        <label class="form-check">
+          <input type="checkbox" id="mb-updates" ${on('updates')}>
+          <div><span class="font-medium">Updates</span>
+            <div class="text-sm text-muted">Receipts, confirmations — can include some digests.</div></div>
+        </label>
+        <label class="form-check">
+          <input type="checkbox" id="mb-forums" ${on('forums')}>
+          <div><span class="font-medium">Forums</span>
+            <div class="text-sm text-muted">Mailing lists and group mail.</div></div>
+        </label>
+        <label class="form-check">
+          <input type="checkbox" id="mb-social" ${on('social')}>
+          <div><span class="font-medium">Social</span>
+            <div class="text-sm text-muted">Often noisier; turn on only if you want those messages too.</div></div>
+        </label>
+      </div>
+    </div>
+    <div class="form-group mb-2">
+      <label class="form-check">
+        <input type="checkbox" id="mb-primary-misc" ${misc ? 'checked' : ''}>
+        <div>
+          <span class="font-medium">Also search Primary &amp; Inbox for “unclassified” newsletters</span>
+          <div class="text-sm text-muted">Uses common footer phrases (unsubscribe, preferences, etc.) so we still find mail that is not under a tab or label.</div>
+        </div>
+      </label>
+    </div>
+    <p class="form-hint">Next step: optionally choose your own Gmail labels on top of this.</p>
+  `);
+        }
+
+        function wizCollectMailboxes() {
+            const tabs = [];
+            if (($('#mb-promotions') || {}).checked) tabs.push('promotions');
+            if (($('#mb-updates') || {}).checked) tabs.push('updates');
+            if (($('#mb-forums') || {}).checked) tabs.push('forums');
+            if (($('#mb-social') || {}).checked) tabs.push('social');
+            WIZ.data.gmailCategoryTabs = tabs;
+            WIZ.data.scanPrimaryMisc = !!($('#mb-primary-misc') || {}).checked;
+            if (tabs.length === 0 && !WIZ.data.scanPrimaryMisc) {
+                Toast.info('Tip: enable at least one tab or “Primary & Inbox” search — otherwise only labels (next step) will define the scope.');
+            }
+            return API.saveSetupStep('mailboxes', { gmailCategoryTabs: tabs, scanPrimaryMisc: WIZ.data.scanPrimaryMisc })
+                .then(() => true).catch(() => true);
+        }
+
+        function wizBodyLabels() {
+            setHTML('#wiz-body', '<div class="loading-state"><div class="spinner"></div></div>');
+            API.getGmailLabels().then((labels) => {
+                WIZ.labels = labels || [];
+                const pickerPrefs = {
+                    newsletterLabels: WIZ.data.labels || [],
+                    newsletterLabelParents: WIZ.data.newsletterLabelParents || [],
+                };
+                const picker = typeof newsyBuildGmailLabelPickerHtml === 'function'
+                    ? newsyBuildGmailLabelPickerHtml(WIZ.labels, pickerPrefs)
+                    : '<p class="text-muted text-sm">Label picker unavailable.</p>';
+                setHTML('#wiz-body', `
+      <p class="text-sm text-muted mb-4">Gmail nests labels with a slash, e.g. <code>TETB - NEWSLETTERS/Tech</code>.
+        Use <strong>All under …/</strong> to grab every sublabel, or expand and pick individual subtags only.</p>
+      ${picker}
+      <p class="form-hint mt-4">Skip if you only use Gmail tabs from the previous step. You can change this anytime in Settings → Gmail sources.</p>
+    `);
+            }).catch(() => setHTML('#wiz-body', '<p class="text-muted text-sm">Could not load labels. Check Gmail permissions.</p>'));
+        }
+
+        function wizCollectLabels() {
+            const root = $('#wiz-body');
+            const picked = typeof newsyCollectGmailLabelPicker === 'function'
+                ? newsyCollectGmailLabelPicker(root)
+                : { newsletterLabelParents: [], newsletterLabels: Array.from($$('input[type=checkbox]:checked', root)).map((i) => i.value) };
+            WIZ.data.labels = picked.newsletterLabels || [];
+            WIZ.data.newsletterLabelParents = picked.newsletterLabelParents || [];
+            return API.saveSetupStep('labels', {
+                newsletterLabels: WIZ.data.labels,
+                newsletterLabelParents: WIZ.data.newsletterLabelParents,
+            }).then(() => true).catch(() => true);
+        }
+
+        // ── Step: import_folder ────────────────────────────────────────────────────
+
+        function wizBodyImportFolder() {
+            const saved = WIZ.data.importFolder || {};
+            setHTML('#wiz-body', `
+  <div class="form-group mb-4">
+    <label class="form-check">
+      <input type="checkbox" id="if-enabled" ${saved.enabled ? 'checked' : ''} onchange="toggleImportFolderFields(this)">
+      <div>
+        <div class="font-medium">Yes, I have an existing Gmail label folder</div>
+        <div class="text-sm text-muted">E.g. a "Newsletters/" tree you've been maintaining manually.</div>
+      </div>
+    </label>
+  </div>
+  <div id="if-fields" style="${saved.enabled ? '' : 'display:none'}">
+    <div class="form-group">
+      <label class="form-label">Label folder prefix</label>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input class="form-control" id="if-prefix" type="text"
+               value="${esc(saved.prefix || 'Newsletters')}" placeholder="Newsletters"
+               style="flex:1">
+        <button class="btn btn-secondary btn-sm" type="button" onclick="scanImportFolder()">Scan</button>
+      </div>
+      <p class="form-hint">Enter the root label name. Newsy will include it and every sublabel.</p>
+    </div>
+    <div id="if-results"></div>
+  </div>
+`);
+            if (saved.enabled && saved.found && saved.found.length) {
+                renderImportFolderResults(saved.found, saved.prefix);
+            }
+        }
+
+        function toggleImportFolderFields(cb) {
+            $('#if-fields').style.display = cb.checked ? '' : 'none';
+        }
+
+        async function scanImportFolder() {
+            const prefix = ($('#if-prefix') || {}).value || 'Newsletters';
+            setHTML('#if-results', '<div class="loading-state"><div class="spinner"></div><span class="text-muted">Scanning…</span></div>');
+            try {
+                const found = await API.listLabelsUnderPrefix(prefix);
+                renderImportFolderResults(found, prefix);
+                WIZ.data.importFolder = WIZ.data.importFolder || {};
+                WIZ.data.importFolder.found = found;
+            } catch (err) {
+                setHTML('#if-results', `<p class="text-muted text-sm">Could not scan: ${esc(err.message)}</p>`);
+            }
+        }
+
+        function renderImportFolderResults(found, prefix) {
+            if (!found || found.length === 0) {
+                setHTML('#if-results', `<div class="alert alert-info"><span>ℹ️</span><div>No labels found under <strong>${esc(prefix)}/</strong>. Check the prefix name.</div></div>`);
+                return;
+            }
+            setHTML('#if-results', `
+  <div class="alert alert-info" style="margin-bottom:8px">
+    <span>✅</span>
+    <div>Found <strong>${found.length}</strong> label${found.length > 1 ? 's' : ''} under <strong>${esc(prefix)}/</strong>. These will be added to Newsy's scan scope.</div>
+  </div>
+  <div style="max-height:160px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:8px 12px;background:var(--surface-2)">
+    ${found.map(l => `<div class="text-sm" style="padding:3px 0;border-bottom:1px solid var(--border)">${esc(l.name)}</div>`).join('')}
+  </div>
+`);
+        }
+
+        function wizCollectImportFolder() {
+            const enabled = !!($('#if-enabled') || {}).checked;
+            const prefix  = ($('#if-prefix') || {}).value || 'Newsletters';
+            WIZ.data.importFolder = { enabled, prefix };
+
+            if (enabled) {
+                // Add the prefix to newsletterLabelParents so the scanner picks up everything under it.
+                const existing = WIZ.data.newsletterLabelParents || [];
+                if (!existing.includes(prefix)) {
+                    WIZ.data.newsletterLabelParents = [...existing, prefix];
+                }
+            }
+            return API.saveSetupStep('import_folder', WIZ.data.importFolder).then(() => true).catch(() => true);
+        }
+
+        // ── Step: discover ─────────────────────────────────────────────────────────
+
+        // Phase: 'idle' | 'scanning' | 'results' | 'saving'
+        let discoverPhase = 'idle';
+        let discoverResults = [];
+
+        function wizBodyDiscover() {
+            discoverPhase = WIZ.data.discover ? 'results' : 'idle';
+            discoverResults = WIZ.data.discoverResults || [];
+            renderDiscoverPhase();
+        }
+
+        function renderDiscoverPhase() {
+            const body = $('#wiz-body');
+            if (!body) return;
+
+            if (discoverPhase === 'idle') {
+                body.innerHTML = `
+  <div style="display:flex;flex-direction:column;align-items:center;gap:16px;padding:24px 0 8px;text-align:center">
+    <div style="font-size:40px">🔎</div>
+    <p class="text-sm text-muted" style="max-width:400px;line-height:1.6">
+      Newsy will search your inbox for emails that look like newsletters but aren't in any label yet.
+      This takes a few seconds and reads up to 100 threads.
+    </p>
+    <button class="btn btn-primary" onclick="runDiscoverScan()">Scan my inbox</button>
+  </div>
+  <p class="form-hint" style="text-align:center;margin-top:8px">You can skip this and come back in Settings later.</p>
+`;
+            } else if (discoverPhase === 'scanning') {
+                body.innerHTML = `
+  <div class="loading-state" style="padding:32px 0">
+    <div class="spinner spinner-lg"></div>
+    <span class="text-muted">Scanning your inbox…</span>
+  </div>
+`;
+            } else if (discoverPhase === 'results') {
+                if (discoverResults.length === 0) {
+                    body.innerHTML = `
+  <div class="empty-state">
+    <div class="empty-icon">📭</div>
+    <div class="empty-title">Nothing found</div>
+    <p class="empty-desc">No subscription emails without labels were detected. Your inbox looks well-organised!</p>
+  </div>
+  <p class="form-hint" style="text-align:center;margin-top:8px">Click Continue to proceed.</p>
+`;
+                    return;
+                }
+
+                const rows = discoverResults.map((s, i) => `
+  <label class="discover-row" style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border);cursor:pointer">
+    <input type="checkbox" class="disc-check" data-idx="${i}" checked style="margin-top:3px;flex-shrink:0">
+    <div style="flex:1;min-width:0">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span class="font-medium" style="font-size:14px">${esc(s.name)}</span>
+        <span class="badge badge-neutral" style="font-size:11px">${s.count} email${s.count > 1 ? 's' : ''}</span>
+      </div>
+      <div class="text-sm text-muted" style="margin-top:2px">${esc(s.email)}</div>
+      <div class="text-sm text-muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(s.subject)}">${esc(s.subject)}</div>
+    </div>
+  </label>`).join('');
+
+                body.innerHTML = `
+  <p class="text-sm text-muted mb-3">Found <strong>${discoverResults.length}</strong> potential newsletter${discoverResults.length > 1 ? 's' : ''}. Check the ones you want to save — Newsy will create a Gmail label and filter for each.</p>
+  <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;max-height:280px;overflow-y:auto">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:var(--surface-2);border-bottom:1px solid var(--border)">
+      <span class="text-sm font-medium">Sender</span>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-secondary btn-sm" type="button" onclick="discoverSelectAll(true)">All</button>
+        <button class="btn btn-secondary btn-sm" type="button" onclick="discoverSelectAll(false)">None</button>
+      </div>
+    </div>
+    ${rows}
+  </div>
+  <div class="form-group" style="margin-top:12px">
+    <label class="form-label">Create labels under</label>
+    <input class="form-control" id="disc-prefix" type="text"
+           value="${esc(WIZ.data.importFolder && WIZ.data.importFolder.prefix ? WIZ.data.importFolder.prefix : 'Newsletters')}"
+           placeholder="Newsletters">
+    <p class="form-hint">A sublabel will be created for each sender you selected.</p>
+  </div>
+`;
+            } else if (discoverPhase === 'saving') {
+                body.innerHTML = `
+  <div class="loading-state" style="padding:32px 0">
+    <div class="spinner spinner-lg"></div>
+    <span class="text-muted">Creating labels and filters…</span>
+  </div>
+`;
+            }
+        }
+
+        async function runDiscoverScan() {
+            discoverPhase = 'scanning';
+            renderDiscoverPhase();
+            try {
+                discoverResults = await API.scanInboxNewsletters();
+                WIZ.data.discoverResults = discoverResults;
+                discoverPhase = 'results';
+                renderDiscoverPhase();
+            } catch (err) {
+                discoverPhase = 'idle';
+                renderDiscoverPhase();
+                Toast.error('Scan failed: ' + err.message);
+            }
+        }
+
+        function discoverSelectAll(checked) {
+            $$('.disc-check', $('#wiz-body')).forEach(cb => { cb.checked = checked; });
+        }
+
+        async function wizCollectDiscover() {
+            if (discoverPhase === 'idle') {
+                WIZ.data.discover = { skipped: true };
+                return true;
+            }
+            if (discoverPhase !== 'results' || discoverResults.length === 0) {
+                WIZ.data.discover = { skipped: true };
+                return true;
+            }
+
+            const checked  = $$('.disc-check:checked', $('#wiz-body'));
+            if (checked.length === 0) {
+                WIZ.data.discover = { skipped: true };
+                return true;
+            }
+
+            const prefix     = ($('#disc-prefix') || {}).value || 'Newsletters';
+            const selections = checked.map(cb => {
+                const idx = parseInt(cb.getAttribute('data-idx'), 10);
+                return { name: discoverResults[idx].name, email: discoverResults[idx].email };
+            });
+
+            discoverPhase = 'saving';
+            renderDiscoverPhase();
+
+            try {
+                const results = await API.createNewsletterLabels(selections, prefix);
+                const created = results.filter(r => r.labelCreated).length;
+                const failed  = results.filter(r => !r.labelCreated).length;
+
+                // Add the prefix to newsletterLabelParents so the scanner picks it up.
+                const existing = WIZ.data.newsletterLabelParents || [];
+                if (!existing.includes(prefix)) {
+                    WIZ.data.newsletterLabelParents = [...existing, prefix];
+                }
+
+                WIZ.data.discover = { selections, prefix, created, failed };
+                discoverPhase = 'results';
+
+                if (failed > 0) {
+                    Toast.info(`${created} label${created !== 1 ? 's' : ''} created, ${failed} failed. Check Settings later.`);
+                } else {
+                    Toast.success(`${created} newsletter label${created !== 1 ? 's' : ''} created!`);
+                }
+                return true;
+            } catch (err) {
+                discoverPhase = 'results';
+                renderDiscoverPhase();
+                Toast.error('Could not create labels: ' + err.message);
+                return false;
+            }
+        }
+
+        function wizBodyTopics() {
+            const allTopics = window.__CONFIG_TOPICS__ || [
+                'AI agents', 'OpenAI', 'Claude', 'Gemini', 'robotics', 'local LLMs', 'coding agents',
+                'product design', 'AI workplace', 'automation', 'startups', 'transmedia', 'machine learning',
+                'GPT', 'multimodal', 'RAG', 'fine-tuning', 'AI safety', 'open source AI', 'AI regulation',
+                'computer vision', 'autonomous vehicles', 'AI art', 'AI music', 'natural language processing',
+            ];
+            const selected = WIZ.data.topics || [];
+            setHTML('#wiz-body', `
+    <p class="text-sm text-muted mb-4">Tap topics to select (you can add custom ones later):</p>
+    <div class="topic-grid">
+      ${allTopics.map((t) => `
+        <button type="button" class="topic-chip${selected.includes(t) ? ' selected' : ''}"
+          onclick="this.classList.toggle('selected')">${esc(t)}</button>`).join('')}
+    </div>
+  `);
+        }
+
+        function wizCollectTopics() {
+            const selected = $$('.topic-chip.selected', $('#wiz-body')).map((b) => b.textContent.trim());
+            WIZ.data.topics = selected;
+            return API.saveSetupStep('topics', { topics: selected }).then(() => true).catch(() => true);
+        }
+
+        function wizBodyDrive() {
+            const current = WIZ.data.driveFolderName || 'Newsy Archive';
+            setHTML('#wiz-body', `
+    <div class="form-group">
+      <label class="form-label">Archive folder name</label>
+      <input class="form-control" id="drive-folder-name" type="text" value="${esc(current)}"
+             placeholder="Newsy Archive">
+      <p class="form-hint">This folder will be created in the root of your Google Drive.
+        Newsletters are organized inside by source and date.</p>
+    </div>
+    <div class="alert alert-info" style="margin-top:12px">
+      <span>📁</span>
+      <div>
+        <strong>Folder structure preview:</strong><br>
+        <code style="font-size:12px;line-height:1.8">${'Newsy Archive/ → By Year/ → By Source/ → Daily Newspapers/'}</code>
+      </div>
+    </div>
+  `);
+        }
+
+        function wizCollectDrive() {
+            const name = ($('#drive-folder-name') || {}).value || 'Newsy Archive';
+            WIZ.data.driveFolderName = name;
+            return API.saveSetupStep('drive', { driveFolderName: name }).then(() => true);
+        }
+
+        function wizBodyApiKeys() {
+            setHTML('#wiz-body', `
+    <p class="text-sm text-muted mb-4">Add at least one API key. Keys are encrypted on the server — never visible in your browser after saving.</p>
+    ${[
+                    { id: 'claude', label: 'Claude (Anthropic)', placeholder: 'sk-ant-...', badge: 'Recommended' },
+                    { id: 'openai', label: 'OpenAI', placeholder: 'sk-proj-...' },
+                    { id: 'gemini', label: 'Gemini (Google)', placeholder: 'AIza...' },
+                ].map((p) => `
+      <div class="form-group">
+        <label class="form-label">
+          ${p.label}
+          ${p.badge ? `<span class="badge badge-accent" style="margin-left:6px">${p.badge}</span>` : ''}
+        </label>
+        <div class="input-password-wrap">
+          <input class="form-control" id="key-${p.id}" type="password" placeholder="${p.placeholder}" autocomplete="off">
+          <button class="input-password-toggle" type="button" onclick="toggleKeyVisibility('${p.id}')">👁</button>
+        </div>
+      </div>`).join('')}
+    <p class="form-hint">You can add or rotate keys anytime in Settings → AI Providers.</p>
+  `);
+        }
+
+        function toggleKeyVisibility(providerId) {
+            const input = $(`#key-${providerId}`);
+            if (!input) return;
+            input.type = input.type === 'password' ? 'text' : 'password';
+        }
+
+        async function wizCollectApiKeys() {
+            const providers = ['claude', 'openai', 'gemini'];
+            const keys = {};
+            providers.forEach((p) => {
+                const val = ($(`#key-${p}`) || {}).value || '';
+                if (val.trim()) keys[p] = val.trim();
+            });
+            if (Object.keys(keys).length === 0) {
+                Toast.info('No keys entered — you can add them later in Settings.');
+                WIZ.data.apiKeys = {};
+                return true;
+            }
+            WIZ.data.apiKeys = keys;
+            return true;
+        }
+
+        function wizBodyBackfill() {
+            const bf = WIZ.data.backfill || {};
+            setHTML('#wiz-body', `
+    <div class="form-group">
+      <label class="form-check">
+        <input type="checkbox" id="bf-enabled" ${bf.enabled ? 'checked' : ''} onchange="toggleBackfillFields(this)">
+        <div>
+          <div class="font-medium">Import historical newsletters</div>
+          <div class="text-sm text-muted">Runs in the background over days/weeks. Safe for 15,000+ messages.</div>
+        </div>
+      </label>
+    </div>
+    <div id="bf-fields" style="${bf.enabled ? '' : 'display:none'}">
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Start date</label>
+          <input class="form-control" id="bf-start" type="date" value="${bf.startDate || ''}">
+        </div>
+        <div class="form-group">
+          <label class="form-label">End date (optional)</label>
+          <input class="form-control" id="bf-end" type="date" value="${bf.endDate || ''}">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Import mode</label>
+        <select class="form-control" id="bf-mode">
+          <option value="all">All matching messages</option>
+          <option value="newsletters_only">Newsletter signals only</option>
+        </select>
+      </div>
+      <div class="alert alert-info">
+        <span>⏱</span>
+        <div>Backfill runs in 5-minute batches every 5 minutes. Your account won't be affected during normal use.</div>
+      </div>
+    </div>
+  `);
+        }
+
+        function toggleBackfillFields(checkbox) {
+            $('#bf-fields').style.display = checkbox.checked ? '' : 'none';
+        }
+
+        function wizCollectBackfill() {
+            const enabled = ($('#bf-enabled') || {}).checked || false;
+            WIZ.data.backfill = {
+                enabled,
+                startDate: enabled ? (($('#bf-start') || {}).value || '') : '',
+                endDate: enabled ? (($('#bf-end') || {}).value || '') : '',
+                mode: enabled ? (($('#bf-mode') || {}).value || 'all') : 'all',
+                labels: WIZ.data.labels || [],
+                newsletterLabelParents: WIZ.data.newsletterLabelParents || [],
+                gmailCategoryTabs: WIZ.data.gmailCategoryTabs || [],
+                scanPrimaryMisc: WIZ.data.scanPrimaryMisc !== false,
+            };
+            return true;
+        }
+
+        function wizBodyComplete() {
+            setHTML('#wiz-body', `
+    <div style="text-align:center;padding:24px 0 8px">
+      <div style="font-size:56px;margin-bottom:16px">🎉</div>
+      <p style="font-size:15px;color:var(--text-secondary);line-height:1.7">
+        Newsy is setting up your archive, index, and scan triggers.<br>
+        This takes a few seconds.
+      </p>
+      <div id="setup-progress" class="mt-6">
+        <div class="spinner spinner-lg" style="margin:0 auto"></div>
+      </div>
+    </div>
+  `);
+            $('#wiz-next-btn').disabled = true;
+            wizFinish();
+        }
+
+        async function wizFinish() {
+            try {
+                await API.completeSetup({
+                    preferences: {
+                        topics: WIZ.data.topics || [],
+                        newsletterLabels: WIZ.data.labels || [],
+                        newsletterLabelParents: WIZ.data.newsletterLabelParents || [],
+                        gmailCategoryTabs: WIZ.data.gmailCategoryTabs || ['promotions', 'updates'],
+                        scanPrimaryMisc: WIZ.data.scanPrimaryMisc !== false,
+                        driveFolderName: WIZ.data.driveFolderName || 'Newsy Archive',
+                    },
+                    apiKeys: WIZ.data.apiKeys || {},
+                    backfill: WIZ.data.backfill || { enabled: false },
+                });
+                setHTML('#setup-progress', '<div class="badge badge-success" style="font-size:14px;padding:8px 20px">✓ Setup complete!</div>');
+                App.setupComplete = true;
+                setTimeout(() => Router.navigate('#dashboard'), 1200);
+            } catch (err) {
+                Toast.error('Setup failed: ' + err.message);
+                if ($('#wiz-next-btn')) $('#wiz-next-btn').disabled = false;
+            }
+        }
+
+        function esc(str) {
+            const d = document.createElement('div');
+            d.appendChild(document.createTextNode(str || ''));
+            return d.innerHTML;
+        }
+    </script>
+</div>

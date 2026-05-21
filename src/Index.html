@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEWSY</title>
+<?= include('Styles') ?>
+</head>
+<body>
+
+<? if (!isSetup) { ?>
+  <?= include('Setup') ?>
+<? } else { ?>
+
+<div class="app" id="app">
+  <!-- Sidebar navigation -->
+  <nav class="sidebar">
+    <div class="sidebar-logo">
+      <div class="sidebar-logo-text">NEWSY</div>
+      <div class="sidebar-logo-sub">Tu hemeroteca personal</div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-section-label">Principal</div>
+      <div class="nav-item active" data-page="dashboard">
+        <span class="icon">📰</span>
+        <span>Dashboard</span>
+      </div>
+      <div class="nav-item" data-page="hemeroteca">
+        <span class="icon">📚</span>
+        <span>Hemeroteca</span>
+      </div>
+      <div class="nav-item" data-page="newspaper">
+        <span class="icon">🗞️</span>
+        <span>Periódico</span>
+      </div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-section-label">Gestión</div>
+      <div class="nav-item" data-page="topics">
+        <span class="icon">🏷️</span>
+        <span>Topics</span>
+      </div>
+      <div class="nav-item" data-page="sync">
+        <span class="icon">⚡</span>
+        <span>Sincronizar</span>
+      </div>
+    </div>
+
+    <div class="nav-section" style="margin-top:auto;">
+      <div class="nav-item" data-page="settings">
+        <span class="icon">⚙️</span>
+        <span>Ajustes</span>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Main content -->
+  <main class="main" id="main">
+    <?= include('Dashboard') ?>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ——————————— SPA Router ———————————
+const pages = {};
+let currentPage = 'dashboard';
+
+function navigate(page) {
+  if (page === currentPage && document.querySelector('.page.active')) return;
+  currentPage = page;
+
+  // Update nav
+  document.querySelectorAll('.nav-item').forEach(el => {
+    el.classList.toggle('active', el.dataset.page === page);
+  });
+
+  // Load or show page
+  const main = document.getElementById('main');
+  const existing = main.querySelector(`[data-page-id="${page}"]`);
+  if (existing) {
+    main.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    existing.classList.add('active');
+  } else {
+    // Pages are loaded inline for simplicity in GAS
+    // In production, use google.script.run to fetch page HTML
+    loadPage(page);
+  }
+}
+
+function loadPage(page) {
+  google.script.run
+    .withSuccessHandler(html => {
+      const main = document.getElementById('main');
+      main.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      const div = document.createElement('div');
+      div.className = 'page active animate-in';
+      div.setAttribute('data-page-id', page);
+      div.innerHTML = html;
+      main.appendChild(div);
+    })
+    .withFailureHandler(e => showToast(e.message, 'error'))
+    .serverGetPage(page);
+}
+
+// Nav click handler
+document.querySelectorAll('.nav-item[data-page]').forEach(el => {
+  el.addEventListener('click', () => navigate(el.dataset.page));
+});
+
+// ——————————— Toast notifications ———————————
+function showToast(msg, type = 'info', duration = 3000) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = `toast show ${type}`;
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), duration);
+}
+
+// ——————————— Global helpers ———————————
+function formatNumber(n) {
+  if (!n) return '0';
+  if (n >= 1000000) return (n/1000000).toFixed(1) + 'M';
+  if (n >= 1000) return (n/1000).toFixed(1) + 'K';
+  return String(n);
+}
+
+function formatDate(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
+  } catch { return iso; }
+}
+
+function formatTime(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  } catch { return ''; }
+}
+
+// Init
+window.addEventListener('DOMContentLoaded', () => {
+  const dashPage = document.querySelector('[data-page-id="dashboard"]');
+  if (dashPage) dashPage.classList.add('active');
+  if (typeof dashboardInit === 'function') dashboardInit();
+});
+</script>
+
+<? } ?>
+</body>
+</html>
